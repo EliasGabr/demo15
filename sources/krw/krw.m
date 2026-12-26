@@ -1019,7 +1019,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 }
 
 - (BOOL)prefersBulkProof {
-    return UsesH12NativeReadCarrier(_profile);
+    // H12 targets keep the acknowledged bulk session because their native
+    // read gate differs; candidate A16/H15 (subtype 6) targets take the same
+    // route because the generated read_s6 carrier is refused at program
+    // create on iPhone 15 (ANE error 59, underlying 0x13). The bulk session
+    // is a complete read/write proof that only needs the zero + max carriers.
+    return UsesH12NativeReadCarrier(_profile) ||
+        (_profile && _profile->hwxCPUSubtype == 6);
 }
 
 - (NSURL *)reportURL {

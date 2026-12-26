@@ -542,8 +542,9 @@ static const KRWTargetProfile kProfiles[] = {
         // OffsetFinder2 generated native arch-8 compiles (read_s6_template /
         // zero_s6_template, compiled with ANECompiler from the public
         // read_seed.mil / h18_zero_seed.mil and patched into carrier shape).
-        // write_max / write_exact6 are the shipped subtype-7 (H16) carriers;
-        // krw.m retargets their header subtype to 6. Direct precompiled load
+        // write_max is the shipped subtype-7 (H16) carrier; krw.m retargets
+        // its header subtype to 6. write_exact6 is never loaded on subtype 6.
+        // Direct precompiled load
         // may be refused (ANE error 59); transport.m routes this tuple
         // through the h15/h15g compiler-clone transport.
         //   * read sink: consumer x26 result slot 0x200 -> planes 237/238
@@ -553,9 +554,18 @@ static const KRWTargetProfile kProfiles[] = {
         //     (0xfffffff00af9d000, no static references)
         //   * host_statistics64 cache table confirms the bulk slots
         //     (+0x0/+0x28/+0xf0); flavors 3 (count 4) and 5 (count 12)
-        //   * capabilities: no validated subtype-6 baseline exists, so the
-        //     plan-derived mask is the subtype-7 NoTargetZero baseline
-        //     (direct exact write route, no transient zero).
+        //   * capabilities: TransientZeroWrite selects the composed
+        //     zero+max exact-write route (zero_s6_template then the
+        //     unsigned-max carrier). The H16 write_exact6 carrier and its
+        //     H16-only forged-context layout are NOT used on this target.
+        //     First iPhone 15 hardware run (2026-12-26): zero_s6_template
+        //     loads (10 in/1 out), write_max_template retargeted loads
+        //     (7 in/1 out), read_s6_template is refused at program create
+        //     (ANE error 59, underlying 0x13), and loading
+        //     write_exact6_template panics the H15 ANE kext (bounds-check
+        //     brk in AppleH11ANEInterface 10.19.6). Reads therefore use the
+        //     acknowledged bulk host_statistics64 session (prefersBulkProof),
+        //     not the read carrier.
         .identifier = "iphone15,4-24A446",
         .machine = "iPhone15,4",
         .build = "24A446",
@@ -568,7 +578,7 @@ static const KRWTargetProfile kProfiles[] = {
             KRWCapabilityCrossQwordIO |
             KRWCapabilityCrossPageIO |
             KRWCapabilityNeighborPreserving |
-            KRWCapabilityNoTargetZero |
+            KRWCapabilityTransientZeroWrite |
             KRWCapabilityPersistentLifecycle,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x40cc000ULL,

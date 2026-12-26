@@ -121,7 +121,6 @@
 @end
 
 @interface DemoAppDelegate : UIResponder <UIApplicationDelegate>
-@property(nonatomic, strong) UIWindow *window;
 @end
 
 @implementation DemoAppDelegate
@@ -129,15 +128,35 @@
 - (BOOL)application:(UIApplication *)application
     didFinishLaunchingWithOptions:(NSDictionary *)options
 {
-    (void)application;
     (void)options;
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    DemoViewController *root = [DemoViewController new];
-    UINavigationController *nav = [[UINavigationController alloc]
-        initWithRootViewController:root];
-    self.window.rootViewController = nav;
-    [self.window makeKeyAndVisible];
+    // iOS 27 UIScene lifecycle: the window is created by DemoSceneDelegate
+    // (UIApplicationSceneManifest in info.plist). Without scene adoption
+    // UIKit traps at launch
+    // (___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption).
+    application.idleTimerDisabled = YES;
     return YES;
+}
+
+@end
+
+@interface DemoSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic, strong) UIWindow *window;
+@end
+
+@implementation DemoSceneDelegate
+
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)options
+{
+    (void)session;
+    (void)options;
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    DemoViewController *root = [DemoViewController new];
+    self.window.rootViewController = [[UINavigationController alloc]
+        initWithRootViewController:root];
+    [self.window makeKeyAndVisible];
 }
 
 @end

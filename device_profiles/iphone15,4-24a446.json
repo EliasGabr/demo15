@@ -71,8 +71,8 @@
       93,
       94
     ],
-    "capabilities": "0xfef",
-    "capabilities_source": "derived subtype-7 NoTargetZero baseline for subtype 6 (direct exact write route); hardware untested",
+    "capabilities": "0xbff",
+    "capabilities_source": "TransientZeroWrite: composed zero+max exact-write route (zero_s6_template + write_max_template). Direct write_exact6 is not used on subtype 6.",
     "scratch_derivation": "final page-aligned 0x3000 bytes of the kernel __DATA tail, no static references (OffsetFinder2 data-pad)",
     "source": "OffsetFinder2 terminus_profile.py @ fc5e8ed + tools/target_profile.py cross-check (both agree on every derived address)",
     "legacy_remote_call_layout": {
@@ -106,6 +106,16 @@
       "lck_mtx_lock": "0xfffffff00a3e200c",
       "lck_mtx_x27_spill_from_fp": "-0x48",
       "note": "thread_set_exception_ports_internal keeps tro (get_thread_ro) in x27 from 0xfffffff00a3da52c across the slow-path lck_mtx_lock call at 0xfffffff00a3da590; lck_mtx_lock saves x27 at fp-0x48 (stp x28,x27,[sp,#0x10], fp=sp+0x60); post-lock code loads [x27,#0x30] at 0xfffffff00a3da5a0."
+    },
+    "hardware_run_2026_12_26": {
+      "build": "Xcode 27 arm64e unsigned IPA from GitHub Actions (b72c371)",
+      "kaslr": "PASS slide=0x4a188000 (LZFSE disclosure)",
+      "clone_transport": "mode=h15-compiler-clone; CLONE_COMPILE ok on all 174 loads",
+      "zero_s6_template": "loads: inputs=10 outputs=1",
+      "write_max_template_retargeted": "loads: inputs=7 outputs=1",
+      "read_s6_template_patched": "REFUSED at program create: error 59 bad program image (underlying=0x13); KREAD RAW returned baseline",
+      "write_exact6_template_retargeted": "KERNEL PANIC on load: brk #0x800 at static 0xfffffff008a03708 in AppleH11ANEInterface 10.19.6 (fn 0xfffffff008a03220, lr 0xfffffff008a0332c); forged exact-write procedure layout is H16/H18-specific",
+      "followup": "capabilities switched to TransientZeroWrite (composed zero+max route, no exact carrier load); reads use the acknowledged bulk host_statistics64 session (prefersBulkProof) instead of the read carrier; Demo switched to UIScene lifecycle"
     }
   },
   "templates": [

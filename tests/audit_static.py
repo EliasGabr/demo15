@@ -78,7 +78,8 @@ def main() -> None:
     engine = read(KRW / "krw.m")
     readme = read(ROOT / "readme.md")
     assert "- (BOOL)prefersBulkProof" in engine
-    assert "return UsesH12NativeReadCarrier(_profile);" in engine
+    assert "return UsesH12NativeReadCarrier(_profile) ||" in engine
+    assert "(_profile && _profile->hwxCPUSubtype == 6)" in engine
     assert '#import "kaslr_slide.h"' in engine
     assert "kslide_resolve(" in engine
     assert "https://x.com/ecc521" in readme
