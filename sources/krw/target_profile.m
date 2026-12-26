@@ -623,6 +623,11 @@ static const KRWTargetProfile kProfiles[] = {
         .zeroTemplateSHA256 =
             "033b23a9b4f4d9cca3fd2621b0ffca87e0aa706f16e91f66a9d2d991206ff931",
         .zeroMapCount = 1,
+        // First iPhone 15 run: zero64 cleared the scratch qword, then the
+        // parser completion republished 0x17a at the target (same class as
+        // the H12 native zero carrier's 0x1c01a residue). Composed exact
+        // writes are exact for values >= 0x17a; 0 cannot be produced exactly.
+        .zeroResidue = 0x17a,
     },
 };
 

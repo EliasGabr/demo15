@@ -124,3 +124,24 @@ queued behind the `xcode-27` runner backlog and had not produced assets yet.
   exact writes; `write_exact6_template` is never loaded on subtype 6).
 * `prefersBulkProof` also true for subtype 6: RUN TESTS runs the acknowledged
   bulk `host_statistics64` session proof, which needs no read carrier.
+
+### Run 3 (interim theos build of 10a403b) — 2026-12-27 00:01 local
+
+KASLR + init OK (no 52 s scratch phase, capabilities 0xbff). Bulk session
+opened; bulk reads worked (kernel-base window, monotonic retargets); composed
+zero+max write worked (`KBULK WRITE ... route=h12_zero_max verified=1`).
+Failed restoring the proof qword to its baseline 0:
+`wanted=0x0 observed=0x17a` — `zero_s6_template` is not an exact clear: it
+zeroes the target and a later parser completion store republishes a residue
+(0x17a; same class as the H12 native zero carrier's 0x1c01a). Rollback PASS,
+teardown clean, no panic.
+
+### Fix in 6ff418d+ (zeroResidue)
+
+* `KRWTargetProfile.zeroResidue` (0x17a for iphone15,4-24A446): composed
+  exact writes are exact for values >= residue; 0 and smaller values cannot
+  be produced exactly.
+* Bulk proof seeds the 0x40-byte proof span through the max carrier alone
+  before taking the baseline, so the qword/buffer write+restore tests stay
+  >= residue and exact.
+* `observedWrite64AtAddress` fails fast for values below the residue.

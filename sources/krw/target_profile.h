@@ -57,6 +57,11 @@ typedef struct {
     size_t zeroTemplateSize;
     const char *zeroTemplateSHA256;
     uint32_t zeroMapCount;
+    // Non-zero when the zero carrier is not an exact clear: after
+    // zero64AtAddress the target reads back this small parser residue instead
+    // of 0 (observed 0x17a for the H15 zero_s6_template on iPhone15,4). The
+    // composed zero+max route can then only produce exact values >= residue.
+    uint64_t zeroResidue;
 } KRWTargetProfile;
 
 FOUNDATION_EXPORT const KRWTargetProfile *_Nullable

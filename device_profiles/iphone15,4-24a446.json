@@ -116,6 +116,15 @@
       "read_s6_template_patched": "REFUSED at program create: error 59 bad program image (underlying=0x13); KREAD RAW returned baseline",
       "write_exact6_template_retargeted": "KERNEL PANIC on load: brk #0x800 at static 0xfffffff008a03708 in AppleH11ANEInterface 10.19.6 (fn 0xfffffff008a03220, lr 0xfffffff008a0332c); forged exact-write procedure layout is H16/H18-specific",
       "followup": "capabilities switched to TransientZeroWrite (composed zero+max route, no exact carrier load); reads use the acknowledged bulk host_statistics64 session (prefersBulkProof) instead of the read carrier; Demo switched to UIScene lifecycle"
+    },
+    "zero_residue": "0x17a",
+    "zero_residue_note": "zero_s6_template zeroes the target but parser completion republishes 0x17a; composed zero+max exact for values >= 0x17a only",
+    "hardware_run_3_2026_12_27": {
+      "build": "theos interim of 10a403b",
+      "init": "KASLR PASS slide=0x34928000; EXACT_SCRATCH SKIP; capabilities=0xbff",
+      "bulk_session": "opened; host_statistics64 copyout reads worked; composed zero+max write verified (KBULK WRITE route=h12_zero_max verified=1)",
+      "failure": "restore to baseline 0 timed out: wanted 0x0 observed 0x17a (zero carrier residue); rollback PASS; teardown clean; no panic",
+      "fix": "KRWTargetProfile.zeroResidue; bulk proof preseed through max carrier; observed write fails fast below residue"
     }
   },
   "templates": [

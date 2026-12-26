@@ -4504,6 +4504,15 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             Hex64(address), Hex64(value)]];
         return YES;
     }
+    // Fail fast when the requested exact value cannot be produced: the
+    // composed zero+max carrier leaves zeroResidue and can only raise it.
+    if (_profile->zeroResidue != 0 && value != UINT64_MAX &&
+        value < _profile->zeroResidue) {
+        return [self fail:[NSString stringWithFormat:
+            @"observed write cannot produce exact %@: below zero-carrier residue %@",
+            Hex64(value), Hex64(_profile->zeroResidue)]
+                     code:87 error:error];
+    }
 
     uint64_t writeStart = mach_absolute_time();
     NSError *writeError = nil;
@@ -5712,6 +5721,35 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         operationError = [NSError errorWithDomain:KRWErrorDomain code:88
             userInfo:@{NSLocalizedDescriptionKey:
                 @"bulk write proof scratch invariant failed"}];
+    }
+
+    // Profiles whose zero carrier is not an exact clear (zeroResidue != 0)
+    // cannot restore a zeroed scratch word to 0: zero64 leaves the parser
+    // residue behind and the unsigned-max carrier can only raise the value.
+    // Seed the whole proof span through the max carrier alone
+    // (max(0, pattern) = pattern), then exercise write, verify and exact
+    // restore relative to that baseline. Every value involved stays >= the
+    // residue, so the composed zero+max route is exact.
+    const uint64_t zeroResidue = _profile->zeroResidue;
+    const uint64_t seedPattern = 0x1111111111111111ULL;
+    if (operationOK && zeroResidue != 0) {
+        NSError *seedError = nil;
+        NSUInteger seedWords = kKernelDataProofSpan / sizeof(uint64_t);
+        operationOK = seedPattern >= zeroResidue;
+        for (NSUInteger i = 0; i < seedWords && operationOK; ++i) {
+            if (![self write64MaxAtAddress:target + i * sizeof(uint64_t)
+                                     value:seedPattern error:&seedError]) {
+                operationOK = NO;
+                operationError = seedError ?: [NSError
+                    errorWithDomain:KRWErrorDomain code:88
+                    userInfo:@{NSLocalizedDescriptionKey:
+                        @"bulk probe scratch preseed failed"}];
+            }
+        }
+        [self emit:[NSString stringWithFormat:
+            @"KBULK PROBE PRESEED target=%@ span=0x%lx pattern=%@ zero_residue=%@ ok=%d",
+            Hex64(target), (unsigned long)kKernelDataProofSpan,
+            Hex64(seedPattern), Hex64(zeroResidue), operationOK]];
     }
 
     uint64_t baseline = 0;
