@@ -2469,12 +2469,22 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         _profile->zeroMapCount == 1 && !result.exceptionRaised &&
         result.loaded && result.programHandle != 0 &&
         result.numInputs == 8 && result.numOutputs == 1 && !result.loadError;
-    if (!h12Completed &&
+    // Candidate A16/H15 (subtype 6) targets run the generated native arch-8
+    // zero carrier (zero_s6_template, zeroMapCount 1). Pin only that the
+    // program completed a live load; its io count is not assumed to match
+    // H12's eight-input shape because the graph is a single-procedure
+    // compile of h18_zero_seed.mil.
+    BOOL h15Completed = _profile->hwxCPUSubtype == 6 &&
+        _profile->zeroMapCount == 1 && !result.exceptionRaised &&
+        result.loaded && result.programHandle != 0 && !result.loadError;
+    if (!h12Completed && !h15Completed &&
         ![self expectedFailResult:result op:@"zero64" error:error]) return NO;
     if (loadResult) *loadResult = result;
     [self emit:[NSString stringWithFormat:
-        @"zero64 issued target=%@ transport=%@ elapsed_ms=%llu",
-        Hex64(address), h12Completed ? @"loaded" : @"post-store-reject",
+        @"zero64 issued target=%@ transport=%@ io=%u/%u elapsed_ms=%llu",
+        Hex64(address),
+        (h12Completed || h15Completed) ? @"loaded" : @"post-store-reject",
+        result.numInputs, result.numOutputs,
         ElapsedMilliseconds(operationStart)]];
     return YES;
 }
@@ -2562,14 +2572,22 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     BOOL h18Completed = _profile->zeroMapCount == 2 &&
         !result.exceptionRaised && result.loaded && result.programHandle != 0 &&
         result.numInputs == 7 && result.numOutputs == 1;
-    if (!h18Completed &&
+    // Candidate A16/H15 (subtype 6): write_max_template is the shared H16
+    // two-procedure carrier retargeted at offset 8. Accept a live completed
+    // load on subtype 6 (zeroMapCount 1 route); the legacy post-store reject
+    // remains the fallback admission shape.
+    BOOL h15Completed = _profile->hwxCPUSubtype == 6 &&
+        _profile->zeroMapCount == 1 && !result.exceptionRaised &&
+        result.loaded && result.programHandle != 0 && !result.loadError;
+    if (!h18Completed && !h15Completed &&
         ![self expectedFailResult:result op:@"write64_max" error:error]) return NO;
     if (loadResult) *loadResult = result;
     if (!_suppressLogging) {
         [self emit:[NSString stringWithFormat:
-            @"write64_max issued target=%@ value=%@ transport=%@ elapsed_ms=%llu",
+            @"write64_max issued target=%@ value=%@ transport=%@ io=%u/%u elapsed_ms=%llu",
             Hex64(address), Hex64(value),
-            h18Completed ? @"loaded" : @"post-store-reject",
+            (h18Completed || h15Completed) ? @"loaded" : @"post-store-reject",
+            result.numInputs, result.numOutputs,
             ElapsedMilliseconds(operationStart)]];
     }
     return YES;
@@ -3172,7 +3190,14 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         _profile->zeroMapCount == 2 && result &&
         !result.exceptionRaised && result.loaded && result.programHandle != 0 &&
         result.numInputs == 16 && result.numOutputs == 2 && !result.loadError;
-    if (!result || (!h18Completed &&
+    // Candidate A16/H15 (subtype 6): write_exact6_template is the shared H16
+    // carrier retargeted at offset 8. Accept either a live completed load or
+    // the legacy post-store reject shape on subtype 6.
+    BOOL h15Completed =
+        _profile->hwxCPUSubtype == 6 && result &&
+        !result.exceptionRaised && result.loaded && result.programHandle != 0 &&
+        !result.loadError;
+    if (!result || (!h18Completed && !h15Completed &&
         ![self expectedFailResult:result op:@"write64_exact" error:error])) {
         _exactScratchReady = NO;
         if (!result && error && !*error) {
@@ -3182,9 +3207,10 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
     uint64_t carrierMs = ElapsedMilliseconds(carrierStart);
     [self emit:[NSString stringWithFormat:
-        @"write64_exact PASS target=%@ value=%@ transport=%@ transient_target_zero=0 controls_ms=%llu carrier_ms=%llu total_ms=%llu",
+        @"write64_exact PASS target=%@ value=%@ transport=%@ io=%u/%u transient_target_zero=0 controls_ms=%llu carrier_ms=%llu total_ms=%llu",
         Hex64(address), Hex64(value),
-        h18Completed ? @"loaded" : @"post-store-reject", controlsMs, carrierMs,
+        h18Completed ? @"loaded" : (h15Completed ? @"loaded-h15" : @"post-store-reject"),
+        result.numInputs, result.numOutputs, controlsMs, carrierMs,
         ElapsedMilliseconds(exactStart)]];
     // Every direct exact invocation borrows the read graph's aux/envelope
     // links for its descriptor vector. Force the next read to republish the

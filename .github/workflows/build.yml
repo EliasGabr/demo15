@@ -1,0 +1,131 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i ios || true
+
+      - name: Build Terminus.app (unsigned, iphoneos arm64e)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Terminus.xcodeproj \
+            -target Terminus \
+            -configuration Release \
+            -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$PWD/build/terminus" \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=17.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          APP=$(find build/terminus -maxdepth 2 -type d -name "Terminus.app" | head -1)
+          test -n "$APP"
+          file "$APP/Terminus"
+          ls -la "$APP" | grep -E "hwx|Terminus$"
+
+      - name: Build Demo.app (unsigned, iphoneos arm64e)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project demo/Demo.xcodeproj \
+            -target Demo \
+            -configuration Release \
+            -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$PWD/build/demo" \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          APP=$(find build/demo -maxdepth 2 -type d -name "Demo.app" | head -1)
+          test -n "$APP"
+          file "$APP/Demo"
+          ls -la "$APP" | grep -E "hwx|revealer|Demo$"
+
+      - name: Package unsigned IPAs
+        run: |
+          set -euo pipefail
+          rm -rf dist && mkdir -p dist/terminus/Payload dist/demo/Payload
+          cp -R "$(find build/terminus -maxdepth 2 -type d -name Terminus.app | head -1)" dist/terminus/Payload/
+          cp -R "$(find build/demo -maxdepth 2 -type d -name Demo.app | head -1)" dist/demo/Payload/
+          (cd dist/terminus && zip -qry ../Terminus-unsigned.ipa Payload)
+          (cd dist/demo && zip -qry ../Demo-unsigned.ipa Payload)
+          unzip -l dist/Demo-unsigned.ipa | grep -E "hwx|revealer|Demo$" || true
+          shasum -a 256 dist/Terminus-unsigned.ipa dist/Demo-unsigned.ipa | tee dist/SHA256SUMS
+
+      - name: Upload Terminus IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Terminus-unsigned-ipa
+          path: dist/Terminus-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload Demo IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Demo-unsigned-ipa
+          path: dist/Demo-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download IPAs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "*-unsigned-ipa"
+          merge-multiple: true
+          path: dist
+
+      - name: Download checksums
+        uses: actions/download-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: dist
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES="Unsigned arm64e IPAs built from ${GITHUB_SHA}.
+
+          - \`Terminus-unsigned.ipa\` - Terminus app (KASLR + KRW proof, RUN TESTS). Read \`Documents/Terminus.log\`, \`Terminus.log\` / Files app sharing.
+          - \`Demo-unsigned.ipa\` - Terminus Demo (SpringBoard RemoteCall overlay for iPhone15,4 / 24A446). Read \`Documents/Demo.log\`.
+
+          Both are unsigned: re-sign with your own tool/team before installing."
+          gh release view latest >/dev/null 2>&1 || \
+            gh release create latest --title "latest build" --notes "initial" --prerelease
+          gh release edit latest --title "latest build (${GITHUB_SHA::7})" --notes "$NOTES" --prerelease
+          gh release upload latest dist/Terminus-unsigned.ipa dist/Demo-unsigned.ipa dist/SHA256SUMS --clobber

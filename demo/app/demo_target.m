@@ -35,5 +35,13 @@ RCDemoTarget RCDemoCurrentTarget(NSString **machineOut, NSString **buildOut)
         [build isEqualToString:@"24A446"]) {
         return RCDemoTargetX1Phone24A446;
     }
+    // Candidate A16 / H15 legacy-RemoteCall target: iPhone 15 on 27.0.1.
+    // Every legacy offset is populated per build by rc_compat_init(); the
+    // layout is static-derived from the exact kernelcache and not yet
+    // runtime validated on iPhone 15 hardware.
+    if ([machine isEqualToString:@"iPhone15,4"] &&
+        [build isEqualToString:@"24A446"]) {
+        return RCDemoTargetPhone15_24A446;
+    }
     return RCDemoTargetUnsupported;
 }

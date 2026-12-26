@@ -526,6 +526,94 @@ static const KRWTargetProfile kProfiles[] = {
             "2b75edc7f48c90260ede274c2934d835d4e3f9b918fd11e82a9aca9c5af44d63",
         .zeroMapCount = 1,
     },
+    {
+        // iPhone15,4 (d37ap, A16) on 27.0.1 (24A446). STATIC CANDIDATE:
+        // nothing on this row has been runtime validated on iPhone 15
+        // hardware yet. Every address below was derived from the exact raw
+        // 24A446 kernelcache.release.iPhone15,4
+        // (sha256 b508b34e17ded04ea54c51399bc486592fb75b8d4629b9bf0c30fbc36d0071b2,
+        // xnu-13432.2.10~2, com.apple.kernel UUID
+        // 1CAF4E75-9C63-3378-92CE-80CF3870345A) with tools/target_profile.py
+        // and OffsetFinder2 terminus_profile.py; the two agree on every
+        // derived field.
+        //
+        // ANE: the exact kernelcache ships AppleH11ANEInterface with HWX CPU
+        // subtype 6 (H15 / arch 8). The read and zero carriers are the
+        // OffsetFinder2 generated native arch-8 compiles (read_s6_template /
+        // zero_s6_template, compiled with ANECompiler from the public
+        // read_seed.mil / h18_zero_seed.mil and patched into carrier shape).
+        // write_max / write_exact6 are the shipped subtype-7 (H16) carriers;
+        // krw.m retargets their header subtype to 6. Direct precompiled load
+        // may be refused (ANE error 59); transport.m routes this tuple
+        // through the h15/h15g compiler-clone transport.
+        //   * read sink: consumer x26 result slot 0x200 -> planes 237/238
+        //   * write-max sink: consumer x24 at inner SP+0x270 -> planes 93/94
+        //   * read post-object {aux,envelope} pair at context +0x2710
+        //   * scratch: final 3 page-aligned zero pages of the __DATA tail
+        //     (0xfffffff00af9d000, no static references)
+        //   * host_statistics64 cache table confirms the bulk slots
+        //     (+0x0/+0x28/+0xf0); flavors 3 (count 4) and 5 (count 12)
+        //   * capabilities: no validated subtype-6 baseline exists, so the
+        //     plan-derived mask is the subtype-7 NoTargetZero baseline
+        //     (direct exact write route, no transient zero).
+        .identifier = "iphone15,4-24A446",
+        .machine = "iPhone15,4",
+        .build = "24A446",
+        .capabilities = KRWCapabilityBootKCRead |
+            KRWCapabilityBootKCWrite |
+            KRWCapabilityUnalignedBufferIO |
+            KRWCapabilityExactRelayRestore |
+            KRWCapabilityArbitraryMappedRead |
+            KRWCapabilityArbitraryMappedWrite |
+            KRWCapabilityCrossQwordIO |
+            KRWCapabilityCrossPageIO |
+            KRWCapabilityNeighborPreserving |
+            KRWCapabilityNoTargetZero |
+            KRWCapabilityPersistentLifecycle,
+        .staticKernelBase = 0xfffffff00700c000ULL,
+        .imageSize = 0x40cc000ULL,
+        .traceRingBase = 0xfffffff00b098c70ULL,
+        .traceRingCounter = 0xfffffff00b0b0c70ULL,
+        .scratchBase = 0xfffffff00af9d000ULL,
+        .scratchSize = 0x3000ULL,
+        .textExecBase = 0xfffffff00a388000ULL,
+        .textExecProbeSize = 0x100000ULL,
+        .hostVMInfo64ControlBase = 0xfffffff00aed00f0ULL,
+        .hostVMInfo64DataBase = 0xfffffff00af5d650ULL,
+        .hostVMInfo64Size = 0x1a0,
+        .bulkReadControlBase = 0xfffffff00aed01e0ULL,
+        .bulkReadDataBase = 0xfffffff00af5d8ecULL,
+        .bulkReadFlavor = 3,
+        .bulkReadCount = 4,
+        .bulkReadAckControlBase = 0xfffffff00aed0118ULL,
+        .bulkReadAckDataBase = 0xfffffff00af5d7f0ULL,
+        .bulkReadAckFlavor = 5,
+        .bulkReadAckCount = 12,
+        .readPostObjectLinkOffset = 0x2710,
+        .readSinkLowPlane = 237,
+        .readSinkHighPlane = 238,
+        .hwxCPUSubtype = 6,
+        .readTemplate = "read_s6_template",
+        .readTemplateSize = 65536,
+        .readTemplateSHA256 =
+            "51f58675461f9581c129241d1a24dd031802d291e31c96b8470df7eb5407ba9a",
+        .writeTemplate = "write_max_template",
+        .writeTemplateSize = 81920,
+        .writeTemplateSHA256 =
+            "e42142a4703dc6f575eda8ce3b3044a77a4b35b51b22a731455c3585d188e280",
+        .writeLowPlane = 93,
+        .writeHighPlane = 94,
+        .exactBindVectorOffset = 0x160,
+        .exactWriteTemplate = "write_exact6_template",
+        .exactWriteTemplateSize = 81920,
+        .exactWriteTemplateSHA256 =
+            "8c176a4379c7c7ad30558ba5452c3f1f573f7b3bb430ddff48ae14a08cc8b636",
+        .zeroTemplate = "zero_s6_template",
+        .zeroTemplateSize = 65536,
+        .zeroTemplateSHA256 =
+            "033b23a9b4f4d9cca3fd2621b0ffca87e0aa706f16e91f66a9d2d991206ff931",
+        .zeroMapCount = 1,
+    },
 };
 
 const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
