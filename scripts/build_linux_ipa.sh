@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Build unsigned arm64e IPAs (Terminus + Demo) on Linux with theos/clang.
-#
-# Uses the Android/theos-style iPhoneOS SDK installed under $THEOS/sdks
-# (iPhoneOS16.5.sdk here). The sources are written against the iOS 27 SDK but
-# only public/stable headers are required; the iOS 27 ABI differences that
-# matter (vm_statistics64 size, newer mach_port flags) are handled in-source.
+# Build unsigned IPAs (Terminus + Demo, arm64e and arm64) on Linux with
+# theos/clang.  Uses the iPhoneOS SDK installed under $THEOS/sdks
+# (iPhoneOS16.5.sdk here).  The sources target iOS 27 but only need stable
+# public headers; the iOS 27 ABI differences that matter are handled in
+# source (vm_statistics64 layout, newer mach_port flags).
 #
 # Usage: scripts/build_linux_ipa.sh [all|terminus|demo]
 set -euo pipefail
@@ -20,12 +19,11 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT"
 
 copy_tree() {
-  local dst="$1"
-  mkdir -p "$dst"
-  tar --exclude=.git -cf - -C "$ROOT" src sources resources third_party demo | tar -xf - -C "$dst"
+  mkdir -p "$1"
+  tar --exclude=.git -cf - -C "$ROOT" src sources resources third_party demo | tar -xf - -C "$1"
 }
 
-subst_plist() { # in out exec name bundle version
+subst_plist() { # src dst exe name bundle version
   python3 - "$@" <<'PY'
 import sys
 src, dst, exe, name, bundle, version = sys.argv[1:7]
@@ -38,18 +36,16 @@ open(dst, "w").write(s)
 PY
 }
 
-package_ipa() { # app_dir(binary inside .theos/obj/.../X.app) out_ipa
-  local built_app="$1" out_ipa="$2" appname="$3" payload="$WORK/payload-$3"
-  rm -rf "$payload/Payload"
+# package_ipa <built .app dir> <out ipa> <app name> <arch suffix> <resource dir>
+package_ipa() {
+  local built_app="$1" out_ipa="$2" appname="$3" suffix="$4" resdir="$5"
+  local payload="$WORK/payload-$3-$suffix"
+  rm -rf "$payload"
   mkdir -p "$payload/Payload/$appname.app"
   cp "$built_app/$appname" "$payload/Payload/$appname.app/$appname"
-  cp "$payload/Info.plist" "$payload/Payload/$appname.app/Info.plist"
-  # resources
+  cp "$resdir/Info.plist" "$payload/Payload/$appname.app/Info.plist"
   local r
-  for r in "$payload/resources/"*.hwx; do
-    [ -f "$r" ] && cp "$r" "$payload/Payload/$appname.app/"
-  done
-  for r in "$payload/resources/"*.png; do
+  for r in "$resdir/"*.hwx "$resdir/"*.png; do
     [ -f "$r" ] && cp "$r" "$payload/Payload/$appname.app/"
   done
   "$THEOS/toolchain/linux/iphone/bin/ldid" -S "$payload/Payload/$appname.app/$appname"
@@ -57,13 +53,20 @@ package_ipa() { # app_dir(binary inside .theos/obj/.../X.app) out_ipa
   echo "[+] $out_ipa"
 }
 
-build_terminus() {
-  local d="$WORK/terminus"
+# build_one <terminus|demo>
+build_one() {
+  local which="$1"
+  local d="$WORK/$which"
+  local appname outbase plist srcmake resdir
   copy_tree "$d"
-  mkdir -p "$WORK/payload-Terminus/resources"
-  subst_plist "$d/src/info.plist" "$WORK/payload-Terminus/Info.plist" Terminus Terminus com.0xjohnny.Terminus 1.0
-  cp "$d/resources/"*.hwx "$WORK/payload-Terminus/resources/"
-  cat > "$d/Makefile" <<'EOF'
+  resdir="$WORK/res-$which"
+  mkdir -p "$resdir"
+
+  if [ "$which" = terminus ]; then
+    appname=Terminus; outbase=Terminus
+    subst_plist "$d/src/info.plist" "$resdir/Info.plist" Terminus Terminus com.0xjohnny.Terminus 1.0
+    cp "$d/resources/"*.hwx "$resdir/"
+    cat > "$d/Makefile" <<'EOF'
 TARGET := iphone:clang:16.5:16.0
 ARCHS := arm64e
 include $(THEOS)/makefiles/common.mk
@@ -79,18 +82,12 @@ Terminus_LIBRARIES = compression z
 Terminus_CFLAGS = -fobjc-arc -O2 -Wno-error -Wno-everything -Ithird_party/libgrabkernel2/include -Ithird_party/partial/include -Isources/krw -Isources/kaslr
 include $(THEOS_MAKE_PATH)/application.mk
 EOF
-  (cd "$d" && make >/dev/null)
-  package_ipa "$d/.theos/obj/debug/arm64e/Terminus.app" "$OUT/Terminus-unsigned.ipa" Terminus
-}
-
-build_demo() {
-  local d="$WORK/demo"
-  copy_tree "$d"
-  mkdir -p "$WORK/payload-Demo/resources"
-  subst_plist "$d/demo/app/info.plist" "$WORK/payload-Demo/Info.plist" Demo Demo com.forcequit.demo 1.0
-  cp "$d/resources/"*.hwx "$WORK/payload-Demo/resources/"
-  cp "$d/demo/app/revealer_squircle.png" "$WORK/payload-Demo/resources/"
-  cat > "$d/Makefile" <<'EOF'
+  else
+    appname=Demo; outbase=Demo
+    subst_plist "$d/demo/app/info.plist" "$resdir/Info.plist" Demo Demo com.forcequit.demo 1.0
+    cp "$d/resources/"*.hwx "$resdir/"
+    cp "$d/demo/app/revealer_squircle.png" "$resdir/"
+    cat > "$d/Makefile" <<'EOF'
 TARGET := iphone:clang:16.5:16.0
 ARCHS := arm64e
 include $(THEOS)/makefiles/common.mk
@@ -109,14 +106,25 @@ Demo_LIBRARIES = compression z
 Demo_CFLAGS = -fobjc-arc -O2 -Wno-error -Wno-everything -Idemo/app -Idemo/app/remotecall -Isources/krw -Isources/kaslr -Ithird_party/libgrabkernel2/include -Ithird_party/partial/include
 include $(THEOS_MAKE_PATH)/application.mk
 EOF
-  (cd "$d" && make >/dev/null)
-  package_ipa "$d/.theos/obj/debug/arm64e/Demo.app" "$OUT/Demo-unsigned.ipa" Demo
+  fi
+
+  local arch
+  for arch in arm64e arm64; do
+    (cd "$d" && make clean >/dev/null 2>&1 || true)
+    (cd "$d" && make ARCHS=$arch >/dev/null 2>&1)
+    local built="$d/.theos/obj/debug/$arch/$appname.app"
+    test -x "$built/$appname"
+    if [ "$arch" = arm64e ]; then
+      package_ipa "$built" "$OUT/$outbase-unsigned.ipa" "$appname" "arm64e" "$resdir"
+    else
+      package_ipa "$built" "$OUT/$outbase-arm64-unsigned.ipa" "$appname" "arm64" "$resdir"
+    fi
+  done
 }
 
 case "$WHAT" in
-  all) build_terminus; build_demo ;;
-  terminus) build_terminus ;;
-  demo) build_demo ;;
+  all) build_one terminus; build_one demo ;;
+  terminus|demo) build_one "$WHAT" ;;
   *) echo "usage: $0 [all|terminus|demo]" >&2; exit 2 ;;
 esac
 

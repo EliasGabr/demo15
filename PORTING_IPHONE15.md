@@ -67,11 +67,18 @@ agree on every derived address in the profile.
 
 ## Device test
 
-Both IPAs are unsigned (re-sign with your own sideload tool/team).
+All IPAs are unsigned (re-sign with your own sideload tool/team). Published on
+the rolling `latest` release of this repo.
 
-1. `Terminus-unsigned.ipa` — tap **RUN TESTS**. The transcript is written to
+* Preferred (matches upstream `ARCHS=arm64e`): `Terminus-unsigned.ipa`,
+  `Demo-unsigned.ipa` (arm64e, built with the theos clang 13 toolchain, i.e.
+  the older arm64e ABI; if the app does not launch at all, use the arm64 pair).
+* Fallback: `Terminus-arm64-unsigned.ipa`, `Demo-arm64-unsigned.ipa` (plain
+  arm64; the exploit itself has no arm64e-only dependency in the legacy path).
+
+1. `Terminus-*.ipa` — tap **RUN TESTS**. The transcript is written to
    `Documents/Terminus.log` and shown on screen (Files app file sharing is on).
-2. `Demo-unsigned.ipa` — tap **do it**. Log is `Documents/Demo.log`. On success
+2. `Demo-*.ipa` — tap **do it**. Log is `Documents/Demo.log`. On success
    the animated squircle overlay stays on SpringBoard after the app exits.
    Reboot before retrying if a previous run left `Documents/bulk_session.open`.
 

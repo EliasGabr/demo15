@@ -6191,12 +6191,18 @@ static BOOL RCDisablePlatformTaskPolicy(
 }
 
 static uint64_t RCLocalXPACD(uint64_t value) {
+#if defined(__arm64e__)
     __asm__ volatile("xpacd %0" : "+r"(value));
+#endif
     return value;
 }
 
 static uint64_t RCLocalPACDA(uint64_t value, uint64_t modifier) {
+#if defined(__arm64e__)
     __asm__ volatile("pacda %0, %1" : "+r"(value) : "r"(modifier));
+#else
+    (void)modifier;
+#endif
     return value;
 }
 
