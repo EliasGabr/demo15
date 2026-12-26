@@ -19,6 +19,13 @@
 #import <sys/ucontext.h>
 #import <unistd.h>
 
+/* mach_port_construct flag added to mach/port.h after the older SDK headers
+ * (the xnu value, bit after MPO_PROVISIONAL_ID_PROT_OPTOUT). Only the Duo
+ * arm64e.x1 path uses it. */
+#ifndef MPO_EXCEPTION_PORT
+#define MPO_EXCEPTION_PORT 0x10000
+#endif
+
 /* Deprecated from the public SDK, but still exported by libSystem on the
  * exact target and used here only by the app-owned transition proof. */
 extern int getcontext(ucontext_t *);

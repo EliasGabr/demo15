@@ -114,7 +114,18 @@ static const NSUInteger kMaxWriteValueLowOffsets[3] = {
     0x6aa8, 0x5cc8, 0x4ca0,
 };
 
-_Static_assert(sizeof(vm_statistics64_data_t) == 0x1a0,
+// HOST_VM_INFO64 is a raw MIG copyout of `count` 32-bit words; none of the
+// field names are used by Terminus. The kernels supported by these profiles
+// (iOS 27.0-27.2.1) use the 0x1a0-byte / 0x68-word layout, while SDK headers
+// older than iOS 27 declare a smaller vm_statistics64_data_t (0x98 / 38
+// words on the iOS 16.5 SDK this tree can also be built against). Pin the
+// count and buffer type to the kernel ABI regardless of the SDK headers; the
+// static asserts below check both.
+#undef HOST_VM_INFO64_COUNT
+#define HOST_VM_INFO64_COUNT ((mach_msg_type_number_t)0x68)
+typedef struct { uint32_t words[0x68]; } krw_vm_statistics64_t;
+
+_Static_assert(sizeof(krw_vm_statistics64_t) == 0x1a0,
                "24B156 HOST_VM_INFO64 layout changed");
 _Static_assert(HOST_VM_INFO64_COUNT == 0x68,
                "24B156 HOST_VM_INFO64 count changed");
@@ -373,7 +384,7 @@ static NSData *HostVMInfo64Copy(NSUInteger calls,
                                 kern_return_t *lastReturn,
                                 mach_msg_type_number_t *lastCount) {
     if (calls == 0) calls = 1;
-    vm_statistics64_data_t stats = {0};
+    krw_vm_statistics64_t stats = {0};
     kern_return_t kr = KERN_FAILURE;
     mach_msg_type_number_t count = 0;
     for (NSUInteger i = 0; i < calls; ++i) {
@@ -1863,7 +1874,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         dispatch_group_async(keepalive,
                              dispatch_get_global_queue(
                                  QOS_CLASS_USER_INITIATED, 0), ^{
-            vm_statistics64_data_t stats;
+            krw_vm_statistics64_t stats;
             while (gKRWZeroRelayKeepalive) {
                 memset(&stats, 0, sizeof(stats));
                 mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
