@@ -96,3 +96,31 @@ Send back the full `Terminus.log` / `Demo.log` and any panic log
   that was verified on 24B156; every struct offset comes from the exact
   24A446 kernelcache / lara profile, but the exact thread-state conversion
   behaviour on this build has not been observed yet.
+
+## Hardware runs on iPhone 15 (iPhone15,4, 27.0.1 / 24A446)
+
+### Run 1 (Xcode build b72c371) — 2026-12-26 23:24-23:26 local
+
+* Demo: `EXC_BREAKPOINT` in `___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`
+  (UIKit scene-lifecycle trap: ObjC host had no `UIApplicationSceneManifest`).
+* Terminus: KASLR resolved; h15/h15g compiler-clone transport worked (174 loads);
+  `zero_s6_template` loaded (10 in / 1 out); `write_max_template` retargeted
+  loaded (7 in / 1 out). `read_s6_template` (patched) was refused at program
+  create (ANE error 59, underlying 0x13) so `KREAD RAW` returned the cache
+  baseline. The restore path then used `write64_exact` -> `write_exact6_template`
+  (H16 carrier, header retargeted to 6) -> kernel `brk #0x800` panic at static
+  `0xfffffff008a03708` (AppleH11ANEInterface 10.19.6, fn 0xfffffff008a03220):
+  the exact-write forged procedure/context layout is H16/H18-specific.
+
+### Run 2 (Xcode build 10a403b) — 2026-12-26 23:41 local
+
+Same panic: this IPA was still the old build; the GitHub run for 10a403b was
+queued behind the `xcode-27` runner backlog and had not produced assets yet.
+
+### Fixes in 10a403b
+
+* Demo: `UIApplicationSceneManifest` + `DemoSceneDelegate`.
+* Profile capabilities: `TransientZeroWrite` (composed `zero_s6` + `write_max`
+  exact writes; `write_exact6_template` is never loaded on subtype 6).
+* `prefersBulkProof` also true for subtype 6: RUN TESTS runs the acknowledged
+  bulk `host_statistics64` session proof, which needs no read carrier.
