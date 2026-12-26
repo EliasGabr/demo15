@@ -32,7 +32,42 @@ for a, b in (("$(EXECUTABLE_NAME)", exe), ("$(PRODUCT_BUNDLE_IDENTIFIER)", bundl
              ("$(PRODUCT_NAME)", name), ("$(MARKETING_VERSION)", version),
              ("$(CURRENT_PROJECT_VERSION)", "1"), ("$(DEVELOPMENT_LANGUAGE)", "en")):
     s = s.replace(a, b)
+icon_keys = """    <key>CFBundleIconFiles</key>
+    <array>
+        <string>AppIcon60x60</string>
+    </array>
+    <key>CFBundleIcons</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <key>CFBundleIconFiles</key>
+            <array>
+                <string>AppIcon60x60</string>
+            </array>
+            <key>CFBundleIconName</key>
+            <string>AppIcon</string>
+        </dict>
+    </dict>
+"""
+marker = "</dict>\n</plist>"
+assert marker in s, dst
+s = s.replace(marker, icon_keys + marker, 1)
 open(dst, "w").write(s)
+PY
+}
+
+# actool is unavailable on Linux, so the asset catalog cannot be compiled into
+# Assets.car. Emit loose icon PNGs (60pt @1x/@2x/@3x + 1024 marketing) named by
+# the CFBundleIconFiles base name instead; iOS accepts that legacy form.
+make_icons() { # source-1024.png destination-dir
+  python3 - "$1" "$2" <<'PY'
+import os, sys
+from PIL import Image
+src, dst = sys.argv[1], sys.argv[2]
+im = Image.open(src).convert("RGBA")
+for name, size in (("AppIcon60x60.png", 60), ("AppIcon60x60@2x.png", 120),
+                   ("AppIcon60x60@3x.png", 180), ("AppIcon1024.png", 1024)):
+    im.resize((size, size), Image.LANCZOS).save(os.path.join(dst, name), optimize=True)
 PY
 }
 
@@ -66,6 +101,7 @@ build_one() {
     appname=Terminus; outbase=Terminus
     subst_plist "$d/src/info.plist" "$resdir/Info.plist" Terminus Terminus com.0xjohnny.Terminus 1.0
     cp "$d/resources/"*.hwx "$resdir/"
+    make_icons "$d/src/assets.xcassets/appicon.appiconset/terminus-1024.png" "$resdir"
     cat > "$d/Makefile" <<'EOF'
 TARGET := iphone:clang:16.5:16.0
 ARCHS := arm64e
@@ -87,6 +123,7 @@ EOF
     subst_plist "$d/demo/app/info.plist" "$resdir/Info.plist" Demo Demo com.forcequit.demo 1.0
     cp "$d/resources/"*.hwx "$resdir/"
     cp "$d/demo/app/revealer_squircle.png" "$resdir/"
+    make_icons "$d/demo/app/Assets.xcassets/AppIcon.appiconset/appicon-1024.png" "$resdir"
     cat > "$d/Makefile" <<'EOF'
 TARGET := iphone:clang:16.5:16.0
 ARCHS := arm64e
