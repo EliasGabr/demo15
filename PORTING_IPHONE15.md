@@ -176,3 +176,8 @@ Diagnostics added:
 * `krw_kread_bulk_session_end` restores logging before teardown so
   `KBULK END` / `bulk_session_end PASS` are recorded; every bulk read window
   is traced to `Documents/krw-bulk-windows.txt` with raw `write(2)` lines.
+
+Xcode run 52024622565 for 99b1707 was cancelled while queued (GitHub's
+15-minute runner wait); interim theos IPAs of 99b1707 were published to
+`latest` for device testing. This docs push retriggers the xcode-27 build,
+which will replace the same-named release assets when it succeeds.
