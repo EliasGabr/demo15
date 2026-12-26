@@ -125,6 +125,13 @@
       "bulk_session": "opened; host_statistics64 copyout reads worked; composed zero+max write verified (KBULK WRITE route=h12_zero_max verified=1)",
       "failure": "restore to baseline 0 timed out: wanted 0x0 observed 0x17a (zero carrier residue); rollback PASS; teardown clean; no panic",
       "fix": "KRWTargetProfile.zeroResidue; bulk proof preseed through max carrier; observed write fails fast below residue"
+    },
+    "demo_run_1_2026_12_27": {
+      "build": "178a711 Xcode arm64e",
+      "init": "OK slide=0x459fc000 capabilities=0xbff; bulk_session_begin PASS 1378 ms",
+      "bulk_phase": "561 window retargets (421 composed zero+max + 140 max-only), 52 s, clean teardown; no panic",
+      "failure": "rc_run returned -1 before progress(1); sb_proc.plist absent; stage hidden by KRW suppression and NSLog-only diagnostics",
+      "diagnostics": "RCDemoLog -> Documents/Demo.log, rc breadcrumbs + krw_last_error, KBULK END logging restored, krw-bulk-windows.txt raw window trace, rc_ptr_canon for thread/tro/cpu pointer reads"
     }
   },
   "templates": [

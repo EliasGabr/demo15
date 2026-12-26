@@ -145,3 +145,34 @@ teardown clean, no panic.
   before taking the baseline, so the qword/buffer write+restore tests stay
   >= residue and exact.
 * `observedWrite64AtAddress` fails fast for values below the residue.
+
+### Demo run 1 (178a711, 2026-12-27 00:13 local)
+
+`krw_init` OK (slide 0x459fc000, capabilities 0xbff), `bulk_session_begin`
+PASS (1378 ms), then `RemoteCall failed: -1` while the UI stayed on
+"finding SpringBoard..." (progress(1) is only reported after
+`rc_session_start`).
+
+The probe/Demo logs stop at `bulk_session_begin` because the KRW layer sets
+`setSuppressLogging:YES` for the whole bulk session, and the `[rc]` logs in
+`remotecall.m` were NSLog-only (console, not `Documents/Demo.log`). The load
+journal kept recording: after BEGIN, 986 model loads (421 zero+max retargets,
+140 max-only retargets = 561 16-byte bulk windows over 52 s, then the four
+teardown rearm loads). No gap > 0.27 s, so `rc_proc_by_name` never hit its
+`sleep(1)` retry loop; `rc_install_actions`' `usleep(250000)`/`proc_self`
+read signatures are absent. `sb_proc.plist` was not created, so the run died
+at the thread/tro validation or the first step of `rc_session_start` before
+any session progress.
+
+Diagnostics added:
+* `demo_log.h`: `RCDemoLog` appends timestamped `[rc]` lines to
+  `Documents/Demo.log`; `remotecall.m` routes NSLog through it.
+* Breadcrumbs in `rc_proc_by_name_once`, `rc_task_threads2`, `rc_run`,
+  `rc_session_start`, `rc_install_actions`, `rc_inject_guard`, with
+  `krw_last_error()` on failures.
+* Pointer fields from thread/tro/cpu reads are canonicalized through
+  `rc_ptr_canon` (39-bit sign-extend) before range checks/comparisons; raw
+  values are logged to show any tag/PAC bits.
+* `krw_kread_bulk_session_end` restores logging before teardown so
+  `KBULK END` / `bulk_session_end PASS` are recorded; every bulk read window
+  is traced to `Documents/krw-bulk-windows.txt` with raw `write(2)` lines.

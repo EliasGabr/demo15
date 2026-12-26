@@ -1,4 +1,5 @@
 #import "rc_compat.h"
+#import "demo_log.h"
 
 #import <sys/sysctl.h>
 
@@ -47,7 +48,10 @@ void rc_compat_init(uint64_t slide)
     memset(&gSystemInfo, 0, sizeof(gSystemInfo));
     gSystemInfo.kernelConstant.slide = slide;
 
-    if (RCLegacyTargetIsIPhone15_24A446()) {
+    BOOL isPhone15 = RCLegacyTargetIsIPhone15_24A446();
+    RCDemoLog(@"compat: slide=%#llx target=%s", slide,
+              isPhone15 ? "iphone15,4-24A446" : "24B156");
+    if (isPhone15) {
         // Candidate static layout for iPhone15,4 / 27.0.1 (24A446), derived
         // from the exact kernelcache (XNU 13432.2.10~2) and the lara
         // iphone15,4-24a446 profile. Compared with the 24B156 A13 layout the

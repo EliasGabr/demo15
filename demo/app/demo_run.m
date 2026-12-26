@@ -1,5 +1,6 @@
 #import "bridging_header.h"
 #import "bulk_session_lease.h"
+#import "demo_log.h"
 #import "demo_target.h"
 #import "remotecall/duo_milestone.h"
 #import "remotecall/duo_worker_io.h"
@@ -7,9 +8,11 @@
 #import "rc_compat.h"
 #import "remotecall.h"
 
-static void DemoLog(NSString *line)
+#import <stdarg.h>
+#import <sys/time.h>
+
+static void DemoLogWrite(NSString *text)
 {
-    NSLog(@"[Demo] %@", line);
     static NSFileHandle *handle;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -22,12 +25,45 @@ static void DemoLog(NSString *line)
         [handle seekToEndOfFile];
     });
 
-    NSData *data = [[line stringByAppendingString:@"\n"]
-        dataUsingEncoding:NSUTF8StringEncoding];
-    @try {
-        [handle writeData:data];
-    } @catch (__unused NSException *exception) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data) return;
+    @synchronized (handle) {
+        @try {
+            [handle writeData:data];
+        } @catch (__unused NSException *exception) {
+        }
     }
+}
+
+static NSString *DemoLogTimestamp(void)
+{
+    struct timeval tv = {0};
+    gettimeofday(&tv, NULL);
+    struct tm tm = {0};
+    localtime_r(&tv.tv_sec, &tm);
+    char clock[32] = {0};
+    strftime(clock, sizeof(clock), "%H:%M:%S", &tm);
+    return [NSString stringWithFormat:@"%s.%03d", clock,
+        (int)(tv.tv_usec / 1000)];
+}
+
+void DemoLog(NSString *line)
+{
+    NSLog(@"[Demo] %@", line);
+    DemoLogWrite([NSString stringWithFormat:@"%@\n", line ?: @""]);
+}
+
+void RCDemoLog(NSString *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat:format ?: @""
+                                                   arguments:args];
+    va_end(args);
+    NSString *stamped = [NSString stringWithFormat:@"%@  [rc] %@",
+        DemoLogTimestamp(), message ?: @""];
+    NSLog(@"[rc] %@", message);
+    DemoLogWrite([stamped stringByAppendingString:@"\n"]);
 }
 
 static void ReportRemoteCallStage(void (^report)(DemoPhase), NSInteger stage)

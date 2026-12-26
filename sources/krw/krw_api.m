@@ -395,6 +395,9 @@ int krw_kread_bulk_session_end(void) {
             return SetError(KRWStatusNotReady,
                 @"bulk cleanup requested without a context");
         }
+        // The hot phase silenced the transcript; restore it before teardown
+        // so the pointer restore, KBULK END and the API summary are recorded.
+        [gContext setSuppressLogging:NO];
         NSError *error = nil;
         if (![gContext endBulkReadSessionWithError:&error]) {
             return SetError(KRWStatusPrimitiveFailed,

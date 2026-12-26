@@ -18,6 +18,7 @@
 #import <sys/mman.h>
 #import <sys/sysctl.h>
 #import <sys/time.h>
+#import <stdio.h>
 #import <stdlib.h>
 #import <string.h>
 #import <unistd.h>
@@ -94,6 +95,54 @@ static const NSUInteger kBulkReadPollLimit = 524288;
 static const uint64_t kBulkReadSessionLimitMilliseconds =
     30ULL * 60ULL * 1000ULL;
 static const size_t kObservedWriteBufferLimit = 1U << 20;
+
+// Raw C bulk-window trace.  Every 16-byte copyout window during the hot
+// session is recorded straight to Documents/krw-bulk-windows.txt with a
+// stack buffer and write(2) (no Foundation strings), so the legacy
+// RemoteCall walk can be reconstructed even though the transcript is
+// silenced while the session is open.  All callers hold the global KRW lock.
+static int gKRWBulkTraceFD = -1;
+static void KRWBulkTraceClose(void);
+
+static void KRWBulkTraceOpen(uint64_t control, uint64_t data, size_t window)
+{
+    KRWBulkTraceClose();
+    NSString *path = [NSHomeDirectory()
+        stringByAppendingPathComponent:@"Documents/krw-bulk-windows.txt"];
+    gKRWBulkTraceFD = open(path.fileSystemRepresentation,
+                           O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (gKRWBulkTraceFD < 0) return;
+    char line[160];
+    int n = snprintf(line, sizeof(line),
+        "BULK_BEGIN control=%016llx data=%016llx window=%zu\n",
+        (unsigned long long)control, (unsigned long long)data, window);
+    if (n > 0) {
+        size_t len = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1;
+        (void)!write(gKRWBulkTraceFD, line, len);
+    }
+}
+
+static void KRWBulkTraceClose(void)
+{
+    if (gKRWBulkTraceFD >= 0) {
+        close(gKRWBulkTraceFD);
+        gKRWBulkTraceFD = -1;
+    }
+}
+
+static void KRWBulkTraceLine(const char *line)
+{
+    if (gKRWBulkTraceFD < 0 || !line) return;
+    size_t remaining = strlen(line);
+    const char *cursor = line;
+    while (remaining != 0) {
+        ssize_t written = write(gKRWBulkTraceFD, cursor, remaining);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) break;
+        cursor += written;
+        remaining -= (size_t)written;
+    }
+}
 
 // The H18 carrier has one native subtype-2 type-1 descriptor in each
 // procedure.  The redirect maps are a common t0/terminal pair at record 9;
@@ -4032,6 +4081,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     _bulkReadPointerPollCount = 0;
     _bulkReadValuePollCount = 0;
     _bulkReadSessionStartTicks = mach_absolute_time();
+    KRWBulkTraceOpen(control, originalData, windowSize);
 
     NSError *ackError = nil;
     BOOL freezeAckLast = [self write64MaxAtAddress:ackControl
@@ -4348,6 +4398,12 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         (size_t)_profile->bulkReadCount * sizeof(uint32_t);
     while (remaining != 0) {
         if (_bulkReadWindowCount >= kBulkReadWindowLimit) {
+            char line[160];
+            snprintf(line, sizeof(line),
+                "E idx=%lu kind=window-limit ms=%llu\n",
+                (unsigned long)_bulkReadWindowCount,
+                ElapsedMilliseconds(_bulkReadSessionStartTicks));
+            KRWBulkTraceLine(line);
             return [self fail:@"bulk session window limit reached"
                              code:85 error:error];
         }
@@ -4366,6 +4422,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         if (didRetarget &&
             ![self setBulkReadDataPointer:windowStart forceExact:NO
                                     phase:@"read" error:error]) {
+            char line[160];
+            snprintf(line, sizeof(line),
+                "E idx=%lu kind=retarget src=%016llx ms=%llu\n",
+                (unsigned long)_bulkReadWindowCount + 1,
+                (unsigned long long)windowStart,
+                ElapsedMilliseconds(_bulkReadSessionStartTicks));
+            KRWBulkTraceLine(line);
             return NO;
         }
 
@@ -4376,6 +4439,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             words, &hostCount);
         if (hostReturn != KERN_SUCCESS ||
             hostCount != _profile->bulkReadCount) {
+            char line[192];
+            snprintf(line, sizeof(line),
+                "E idx=%lu kind=copyout src=%016llx kr=%#x count=%u ms=%llu\n",
+                (unsigned long)_bulkReadWindowCount + 1,
+                (unsigned long long)windowStart, hostReturn, hostCount,
+                ElapsedMilliseconds(_bulkReadSessionStartTicks));
+            KRWBulkTraceLine(line);
             return [self fail:[NSString stringWithFormat:
                 @"bulk copyout %@ failed kr=0x%x count=%u",
                 Hex64(windowStart), hostReturn, hostCount]
@@ -4383,6 +4453,16 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         }
         memcpy(destination, (const uint8_t *)words + sourceOffset, amount);
         ++_bulkReadWindowCount;
+        {
+            char line[192];
+            snprintf(line, sizeof(line),
+                "W idx=%lu src=%016llx off=%zu amt=%zu rt=%d ms=%llu\n",
+                (unsigned long)_bulkReadWindowCount,
+                (unsigned long long)windowStart, sourceOffset, amount,
+                didRetarget,
+                ElapsedMilliseconds(_bulkReadSessionStartTicks));
+            KRWBulkTraceLine(line);
+        }
         [self emit:[NSString stringWithFormat:
             @"KBULK WINDOW index=%lu source=%@ offset=0x%lx size=0x%lx retarget=%d",
             (unsigned long)_bulkReadWindowCount, Hex64(windowStart),
@@ -5892,6 +5972,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     if (!_bulkReadSessionActive) return YES;
 
     if (!_bulkReadAckReady) {
+        KRWBulkTraceClose();
         // A begin that failed before the acknowledgement cache was ready
         // leaves the session half configured, and the ordered restore path
         // below cannot run without an acknowledged session.  Restore the
@@ -5944,6 +6025,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
 - (BOOL)performBulkReadSessionTeardownWithError:(NSError **)error {
     if (!_bulkReadSessionActive) return YES;
+    KRWBulkTraceClose();
 
     NSError *restoreError = nil;
     BOOL restored = [self setBulkReadDataPointer:_bulkReadOriginalData
