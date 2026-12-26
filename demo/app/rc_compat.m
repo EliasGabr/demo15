@@ -52,16 +52,25 @@ void rc_compat_init(uint64_t slide)
     RCDemoLog(@"compat: slide=%#llx target=%s", slide,
               isPhone15 ? "iphone15,4-24A446" : "24B156");
     if (isPhone15) {
-        // Candidate static layout for iPhone15,4 / 27.0.1 (24A446), derived
-        // from the exact kernelcache (XNU 13432.2.10~2) and the lara
+        // Static layout for iPhone15,4 / 27.0.1 (24A446), derived from the
+        // exact kernelcache (XNU 13432.2.10~2) and the lara
         // iphone15,4-24a446 profile. Compared with the 24B156 A13 layout the
         // thread/machine fields below are +8, ctid is +16, and the task tail
-        // fields are +40 (task size 0x6a0, proc size 0x780).
+        // fields are +40.
+        //
+        // The task is embedded after struct proc at proc+0x768. The 0xe20
+        // proc_task_alloc is proc (0x768) + task (0x6b8): task fields run
+        // through +0x6b0 (task_create_internal; the DB's task_size 0x6a0 is a
+        // field offset, not sizeof(task)). Kernelcache proof: 0xfffffff00a465770
+        // passes proc+0x768 to task_create_internal, and 0xfffffff00a88c178
+        // authenticates [proc+0x768+0x28] as task->map (discriminator 0x5ef8).
+        // Demo run 2 read task+0x68.. at the wrong proc+0x7d0 base and saw a
+        // kernel-data pointer with zero thread linkage; keep 0x768 here.
         gSystemInfo.kernelSymbol.allproc =
             RC_ALLPROC_STATIC_IPHONE15_24A446;
         gSystemInfo.kernelStruct.proc.pid = 0x60;
         gSystemInfo.kernelStruct.proc.name = 0x56d;
-        gSystemInfo.kernelStruct.proc.struct_size = 0x780; // 0xe20 - 0x6a0
+        gSystemInfo.kernelStruct.proc.struct_size = 0x768;
 
         gSystemInfo.kernelStruct.task.itk_space = 0x310;
         gSystemInfo.kernelStruct.task.map = 0x28;

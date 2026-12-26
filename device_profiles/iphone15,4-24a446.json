@@ -132,6 +132,12 @@
       "bulk_phase": "561 window retargets (421 composed zero+max + 140 max-only), 52 s, clean teardown; no panic",
       "failure": "rc_run returned -1 before progress(1); sb_proc.plist absent; stage hidden by KRW suppression and NSLog-only diagnostics",
       "diagnostics": "RCDemoLog -> Documents/Demo.log, rc breadcrumbs + krw_last_error, KBULK END logging restored, krw-bulk-windows.txt raw window trace, rc_ptr_canon for thread/tro/cpu pointer reads"
+    },
+    "demo_run_2_2026_12_27": {
+      "build": "67dcd20 Xcode arm64e (diagnostics)",
+      "result": "SpringBoard found at allproc index 239 (proc 0xffffffe58e138f00, pid 37) in 22 s; thread walk returned 0 with wrong task base",
+      "root_cause": "proc.struct_size was 0x780; real task is proc+0x768 (proc_task_alloc 0xe20 = proc 0x768 + task 0x6b8; kernelcache 0xfffffff00a465770 passes proc+0x768 to task_create_internal; 0xfffffff00a88c178 reads task->map at proc+0x768+0x28)",
+      "fix": "proc.struct_size = 0x768 for iphone15,4-24A446"
     }
   },
   "templates": [

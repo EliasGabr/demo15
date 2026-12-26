@@ -181,3 +181,33 @@ Xcode run 52024622565 for 99b1707 was cancelled while queued (GitHub's
 15-minute runner wait); interim theos IPAs of 99b1707 were published to
 `latest` for device testing. This docs push retriggers the xcode-27 build,
 which will replace the same-named release assets when it succeeds.
+
+### Demo run 2 (67dcd20, 2026-12-27 00:43 local) — root cause found
+
+The new diagnostics captured the whole failure. Proc lookup works: SpringBoard
+found at allproc index 239 (`proc=0xffffffe58e138f00`, `pid=37`) in 22 s;
+teardown clean. The thread walk then used the wrong task base:
+
+```
+demo: proc=0xffffffe58e138f00 task=0xffffffe58e139680 pid=37
+threads: task=0xffffffe58e139680 head=0xffffffe58e1396d0
+         raw_first=0xfffffff0508f4c00 first=0xfffffff0508f4c00
+threads: [0] cur=0xfffffff0508f4c00 raw_tro=0 tro=0 ... next_raw=0
+```
+
+`proc.struct_size` was set to 0x780 (0xe20 - 0x6a0), but 0x6a0 is a task
+field offset, not sizeof(task). The task is at **proc+0x768**:
+
+* `0xfffffff00a465770` calls `task_create_internal` with `proc + 0x768`.
+* `0xfffffff00a88c178` reads `[proc + 0x768 + 0x28]` authenticated with
+  discriminator 0x5ef8 — the task->map access (same as 24A94425's
+  `proc_task = 0x768`).
+* `task_create_internal` writes task fields through +0x6b0; the 0xe20
+  allocation is proc 0x768 + task 0x6b8.
+
+So the walk was reading real `task+0x68` (0xfffffff00aef8c00 static) as if it
+were `task->threads`; that kernel-data pointer has zeros at +0x400/+0x410.
+Fix: `proc.struct_size = 0x768` for iphone15,4-24A446. All other fields
+(proc.pid 0x60, proc.name 0x56d, task.threads 0x50, thread.chain 0x400,
+thread.t_tro 0x410, tro.task 0x28, task.exc_guard 0x614, IPC offsets) are
+unchanged and confirmed against the 24A446 kernelcache.
