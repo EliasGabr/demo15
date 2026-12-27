@@ -211,3 +211,40 @@ Fix: `proc.struct_size = 0x768` for iphone15,4-24A446. All other fields
 (proc.pid 0x60, proc.name 0x56d, task.threads 0x50, thread.chain 0x400,
 thread.t_tro 0x410, tro.task 0x28, task.exc_guard 0x614, IPC offsets) are
 unchanged and confirmed against the 24A446 kernelcache.
+
+### Demo run 3 (697e34b, 2026-12-27 00:55 local) — KASLR kernelcache missing
+
+The reinstall produced a fresh app container, so `Documents/krw-slide-cache.plist`
+missed and `Library/Caches/Kernelcaches/kernelcache.iphone15,4-24A446.im4p`
+was gone (iOS had purged/never carried it into the new container). KRW fell
+back to the runtime downloader (libgrabkernel2: appledb API + partial-zip
+range download from Apple's IPSW CDN) and failed after 62 s:
+
+```
+KASLR CACHE MISS
+KASLR KERNELCACHE downloading exact iPhone15,4/24A446 image (board=D37AP)
+KASLR KERNELCACHE download failed
+FAIL ... could not download the exact-build kernelcache
+```
+
+The downloader prints its reasons with printf (not in Demo.log); the ~62 s
+matches appledb API timeouts or the partial-zip HEAD timeout. KASLR
+disclosure never started, so the proc_task 0x768 fix was not exercised yet.
+
+### Fix: bundle the exact 24A446 kernelcache
+
+* `resources/kernelcache.iphone15,4-24A446` — Apple's exact
+  `kernelcache.release.iphone15b` from the iPhone15,4 27.0.1 24A446 restore
+  IPSW (`AssetData` not used; root entry via partial zip).
+  * container: 21,576,142 bytes, SHA-256
+    `5fc497df88e803ddd82bbba9bc899ec62975b883e5f8d57c470fa5a589d928e9`
+  * IM4P `KernelManagement_host-514.2.2`, LZFSE `bvx2` at +0x37
+  * decoded payload: 68,747,264 bytes, SHA-256
+    `b508b34e17ded04ea54c51399bc486592fb75b8d4629b9bf0c30fbc36d0071b2`
+    (matches `kc154/24A446__iPhone15,4/kernelcache.release.iPhone15,4`),
+    `com.apple.kernel` UUID `1CAF4E75-9C63-3378-92CE-80CF3870345A`.
+* Registered in `Terminus.xcodeproj` and `demo/Demo.xcodeproj` Resources, and
+  copied by `scripts/build_linux_ipa.sh`, so both apps carry it as
+  `Payload/*.app/kernelcache.iphone15,4-24A446`; `bundledKernelcachePath`
+  picks it up before any download and logs
+  `KASLR KERNELCACHE using bundled exact-build image path=...`.

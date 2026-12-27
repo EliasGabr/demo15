@@ -138,6 +138,11 @@
       "result": "SpringBoard found at allproc index 239 (proc 0xffffffe58e138f00, pid 37) in 22 s; thread walk returned 0 with wrong task base",
       "root_cause": "proc.struct_size was 0x780; real task is proc+0x768 (proc_task_alloc 0xe20 = proc 0x768 + task 0x6b8; kernelcache 0xfffffff00a465770 passes proc+0x768 to task_create_internal; 0xfffffff00a88c178 reads task->map at proc+0x768+0x28)",
       "fix": "proc.struct_size = 0x768 for iphone15,4-24A446"
+    },
+    "demo_run_3_2026_12_27": {
+      "build": "697e34b Xcode arm64e",
+      "result": "KASLR never started: slide cache miss after reinstall, kernelcache gone from Library/Caches, runtime appledb/partial-zip download failed after 62 s (printf diagnostics not in Demo.log)",
+      "fix": "bundle exact 24A446 kernelcache as resources/kernelcache.iphone15,4-24A446 in both apps; IM4P 21576142 bytes sha256 5fc497df...28e9, decodes to raw kernelcache sha256 b508b34e...071b2 uuid 1CAF4E75-9C63-3378-92CE-80CF3870345A"
     }
   },
   "templates": [

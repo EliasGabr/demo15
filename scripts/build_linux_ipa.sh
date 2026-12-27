@@ -80,7 +80,7 @@ package_ipa() {
   cp "$built_app/$appname" "$payload/Payload/$appname.app/$appname"
   cp "$resdir/Info.plist" "$payload/Payload/$appname.app/Info.plist"
   local r
-  for r in "$resdir/"*.hwx "$resdir/"*.png; do
+  for r in "$resdir/"*.hwx "$resdir/"*.png "$resdir/kernelcache."*; do
     [ -f "$r" ] && cp "$r" "$payload/Payload/$appname.app/"
   done
   "$THEOS/toolchain/linux/iphone/bin/ldid" -S "$payload/Payload/$appname.app/$appname"
@@ -101,6 +101,7 @@ build_one() {
     appname=Terminus; outbase=Terminus
     subst_plist "$d/src/info.plist" "$resdir/Info.plist" Terminus Terminus com.0xjohnny.Terminus 1.0
     cp "$d/resources/"*.hwx "$resdir/"
+    cp "$d/resources/kernelcache."* "$resdir/"
     make_icons "$d/src/assets.xcassets/appicon.appiconset/terminus-1024.png" "$resdir"
     cat > "$d/Makefile" <<'EOF'
 TARGET := iphone:clang:16.5:16.0
@@ -122,6 +123,7 @@ EOF
     appname=Demo; outbase=Demo
     subst_plist "$d/demo/app/info.plist" "$resdir/Info.plist" Demo Demo com.forcequit.demo 1.0
     cp "$d/resources/"*.hwx "$resdir/"
+    cp "$d/resources/kernelcache."* "$resdir/"
     cp "$d/demo/app/revealer_squircle.png" "$resdir/"
     make_icons "$d/demo/app/Assets.xcassets/AppIcon.appiconset/appicon-1024.png" "$resdir"
     cat > "$d/Makefile" <<'EOF'
