@@ -1016,10 +1016,15 @@ static int rc_task_threads2(uint64_t task, uint64_t *out, int max)
         if (match && count < max) out[count++] = cur;
         uint64_t rawNext = rc64_fast(cur + RC_THREAD_CHAIN);
         uint64_t next = rc_ptr_canon(rawNext);
-        NSLog(@"[rc] threads: [%d] cur=%#llx raw_tro=%#llx tro=%#llx "
-              "tro_task_raw=%#llx tro_task=%#llx match=%d next_raw=%#llx "
-              "next=%#llx count=%d", i, cur, rawTro, tro, rawTask, troTask,
-              match, rawNext, next, count);
+        // Keep the log quiet for the common matching case (the per-thread
+        // line was 32 file writes per run); report only anomalies.
+        if (!match) {
+            NSLog(@"[rc] threads: [%d] mismatch cur=%#llx raw_tro=%#llx "
+                  "tro=%#llx tro_task_raw=%#llx tro_task=%#llx next=%#llx "
+                  "count=%d", i, cur, rawTro, tro, rawTask, troTask, next,
+                  count);
+        }
+        (void)rawNext;
         if (next == cur) break;
         cur = next;
     }
@@ -1268,16 +1273,6 @@ static BOOL rc_install_actions(uint64_t targetThread, uint64_t targetTro,
     uint64_t dummyTro = rc_ptr_canon(dummyTroRaw);
     NSLog(@"[rc] install: dummy thread=%#llx tro_raw=%#llx tro=%#llx",
           dummyThread, dummyTroRaw, dummyTro);
-    // Diagnostic: prove whether the atomic-max carrier lands a high-half-only
-    // change, on the harmless suspended dummy's ast qword.
-    {
-        uint64_t dq = rc64_safe(dummyThread + RC_THREAD_AST - 4);
-        uint64_t dnq = dq | ((uint64_t)RC_AST_MACH_EXCEPTION << 32);
-        int tr = krw_kmax64(dummyThread + RC_THREAD_AST - 4, dnq);
-        uint64_t db = rc64_safe(dummyThread + RC_THREAD_AST - 4);
-        NSLog(@"[rc] astcarrier: q=%#llx r=%d back=%#llx err=%s", dq, tr, db,
-              tr ? krw_last_error().UTF8String : "none");
-    }
     // The fake owner is this installer thread (upstream's g_RC_selfThreadCtid):
     // lck_mtx_lock only parks the contended thread on the mutex turnstile when
     // the recorded owner is a *running* thread.  With a suspended owner the
@@ -1373,6 +1368,20 @@ static BOOL rc_install_actions(uint64_t targetThread, uint64_t targetTro,
     NSLog(@"[rc] install: post-reply fault=%d pc=%#llx lr=%#llx", earlyFault,
           earlyFault ? early.threadState.__pc : 0,
           earlyFault ? early.threadState.__lr : 0);
+    if (earlyFault) {
+        // The syscall thread returned on its own instead of parking on the
+        // dummy mutex (e.g. validation failure or the lock was not taken).
+        // Put it down, release the fake owner, and fail cleanly.
+        rc_reply(&early, &bootExc.threadState);
+        kern_return_t termKr = thread_terminate(callPort);
+        uint64_t release = RC_LOCK_RELEASE;
+        int releaseR = krw_kwritebuf(dummyThread + RC_THREAD_MUTEX_DATA,
+                                     &release, 8);
+        NSLog(@"[rc] install: early-fault cleanup terminated=%#x "
+              "mutex_release_r=%d err=%s", termKr, releaseR,
+              releaseR ? krw_last_error().UTF8String : "none");
+        return NO;
+    }
 
     // --- redirect the tro local (x27) in the blocked thread's saved state --
     // thread_set_exception_ports_internal keeps tro = get_thread_ro(dummy)

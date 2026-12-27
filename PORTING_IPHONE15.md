@@ -248,3 +248,52 @@ disclosure never started, so the proc_task 0x768 fix was not exercised yet.
   `Payload/*.app/kernelcache.iphone15,4-24A446`; `bundledKernelcachePath`
   picks it up before any download and logs
   `KASLR KERNELCACHE using bundled exact-build image path=...`.
+
+### Demo run 4 (43c4849, 2026-12-27 01:18-01:24 local) — watchdog panic from sync logging
+
+First run that exercised the proc_task 0x768 fix end-to-end through the
+start of `rc_install_actions`:
+
+* KASLR OK (bundled kernelcache), bulk session OK.
+* SpringBoard found at allproc index 251 (`proc=0xffffffdedbe59d20`,
+  `task=0xffffffdedbe5a488`, pid 37); 32 threads walked, 16 valid with
+  matching `tro_task`; `sb_proc.plist` written.
+* `rc_target_disable_user_jop`: flags 0x2 -> 0x3, pad 0 -> 1, kmax readback OK.
+* Last Demo.log line: `[rc] install: begin targetThread=… exPort=0x51b37`.
+
+The phone froze (~40 s frozen clock) and panicked:
+`watchdog timeout: no checkins from watchdogd in 94 seconds`.
+
+Panic stackshot findings:
+* Demo worker tid 7718 (the RemoteCallRun thread) had actually progressed
+  deep into `rc_install_actions`: user stack `rc_install_actions ->
+  rc_wait_exception (the 400 ms post-reply wait) -> RCDemoLog ->
+  DemoLogWrite -> Foundation writeData: -> write(2)`, kernel stack stuck
+  inside APFS waiting on a mutex (spill frames in apfs + VFS).
+* Turnstile chains rooted at Demo threads:
+  watchdogd service thread 1987 -> launchd eventq 19043 -> Demo 7739 ->
+  Demo 18118 -> Demo 7718; thread 7739 had 105 system threads queued behind
+  it (including SpringBoard's outgoing connection thread). Watchdogd stopped
+  checking in and the kernel panicked; SpringBoard's frozen UI clock was a
+  victim of the same lock chain.
+
+Cause: the synchronous diagnostics logger added for Demo debugging
+(RCDemoLog/DemoLogWrite using NSFileHandle + write(2) on the calling thread)
+did disk I/O on the installer thread while the trojan-install kernel state
+was armed/parked. The filesystem write blocked on a kernel lock, the parked
+call thread could not be released, and the lock convoy took down watchdogd.
+Earlier builds never hit it because they failed before `rc_install_actions`
+or before KASLR. The 0x768 offset fix is validated by the proc/task/thread
+data in this run.
+
+Fix:
+* `demo/app/demo_run.m` / `demo_log.h`: logging is now asynchronous. Callers
+  copy the line into a preallocated 4096x512-byte ring and return; a
+  dedicated writer thread does raw `open`/`write` to `Documents/Demo.log`.
+  No NSFileHandle, no `@synchronized`, no Foundation writeData, and no real
+  NSLog on RemoteCall threads. `DemoLogFlush` drains at session end.
+* `rc_task_threads2` only logs mismatching threads (summary retained).
+* Removed the dummy-thread `astcarrier` diagnostic kmax from
+  `rc_install_actions`.
+* On an unexpected early fault in `rc_install_actions`, reply/terminate the
+  call thread and release the armed dummy mutex before returning NO.
